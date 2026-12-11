@@ -99,6 +99,31 @@ main button:focus-visible,
   outline-offset: 3px;
 }
 
+/* Decorative Bayer-dithered Gaussian mixture along the navbar's right edge. */
+.navbar-dither {
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 224px;
+}
+
+@media (max-width: 991.98px) {
+  .navbar-dither {
+    mask-image: linear-gradient(to right, transparent, #000 66%);
+    object-fit: cover;
+    object-position: right center;
+    width: clamp(3rem, calc(50% - 5.5rem), 9rem);
+  }
+
+  /* Prevent the accent from stretching down as the menu opens. */
+  .navbar-collapse:is(.show, .collapsing) ~ .navbar-dither {
+    visibility: hidden;
+  }
+}
+
 /* Minimal site footer */
 
 .nav-footer {
