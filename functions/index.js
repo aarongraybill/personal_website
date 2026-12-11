@@ -1,8 +1,11 @@
+import { defineSecret } from "firebase-functions/params";
 import { onRequest } from "firebase-functions/v2/https";
 import {
   albumArtHandler,
   whatsPlayingHandler,
 } from "./whats-playing.js";
+
+const lastFmApiKey = defineSecret("LASTFM_API_KEY");
 
 const sharedOptions = {
   region: "us-west1",
@@ -14,7 +17,7 @@ const sharedOptions = {
 };
 
 export const whatsPlaying = onRequest(
-  sharedOptions,
+  { ...sharedOptions, secrets: [lastFmApiKey] },
   whatsPlayingHandler,
 );
 

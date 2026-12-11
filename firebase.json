@@ -1,7 +1,15 @@
 {
   "functions": {
     "source": "functions",
-    "runtime": "nodejs22"
+    "runtime": "nodejs22",
+    "ignore": [
+      ".git",
+      ".runtimeconfig.json",
+      ".secret.local",
+      "firebase-debug.log",
+      "firebase-debug.*.log",
+      "node_modules"
+    ]
   },
   "hosting": {
     "public": "_site",

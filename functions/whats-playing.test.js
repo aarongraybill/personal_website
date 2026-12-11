@@ -29,18 +29,23 @@ function createResponse() {
   };
 }
 
+function recentTracks(...track) {
+  return { recenttracks: { track } };
+}
+
 test("returns a safe, cacheable song payload", async () => {
   const response = createResponse();
   const handler = createWhatsPlayingHandler({
-    loadUpstream: async () => ({
-      artist: "Olivia Rodrigo",
-      image: {
-        large: "https://lastfm-img.freetls.fastly.net/i/u/174s/cover.jpg",
-      },
+    loadUpstream: async () => recentTracks({
+      artist: { "#text": "Olivia Rodrigo" },
+      image: [
+        { size: "large", "#text": "https://lastfm.freetls.fastly.net/i/u/174s/cover.jpg" },
+        { size: "extralarge", "#text": "https://lastfm.freetls.fastly.net/i/u/300x300/cover.jpg" },
+      ],
       name: "serena joy",
-      nowplaying: "true",
+      "@attr": { nowplaying: "true" },
       url: "https://www.last.fm/music/Olivia+Rodrigo/_/serena+joy",
-    }),
+    }, { name: "Previous track" }),
   });
 
   await handler({ method: "GET" }, response);
@@ -57,7 +62,7 @@ test("returns a safe, cacheable song payload", async () => {
   assert.equal(image.pathname, "/api/album-art");
   assert.equal(
     image.searchParams.get("src"),
-    "https://lastfm-img.freetls.fastly.net/i/u/174s/cover.jpg",
+    "https://lastfm.freetls.fastly.net/i/u/300x300/cover.jpg",
   );
   assert.match(response.headers["Cache-Control"], /stale-while-revalidate=300/);
 });
@@ -65,11 +70,9 @@ test("returns a safe, cacheable song payload", async () => {
 test("withholds an obscene song title", async () => {
   const response = createResponse();
   const handler = createWhatsPlayingHandler({
-    loadUpstream: async () => ({
-      artist: "Example Artist",
-      image: {},
+    loadUpstream: async () => recentTracks({
+      artist: { "#text": "Example Artist" },
       name: "fuuuuuuuck this song",
-      nowplaying: null,
       url: "https://www.last.fm/music/example",
     }),
   });
@@ -85,11 +88,9 @@ test("withholds an obscene song title", async () => {
 test("withholds an obscene artist name", async () => {
   const response = createResponse();
   const handler = createWhatsPlayingHandler({
-    loadUpstream: async () => ({
-      artist: "Fuuuuuuuck Ensemble",
-      image: {},
+    loadUpstream: async () => recentTracks({
+      artist: { "#text": "Fuuuuuuuck Ensemble" },
       name: "A safe title",
-      nowplaying: null,
       url: "https://www.last.fm/music/Fuuuuuuuck+Ensemble/_/A+safe+title",
     }),
   });
@@ -107,9 +108,9 @@ test("withholds an obscene artist name", async () => {
 test("rejects untrusted image and track URLs", async () => {
   const response = createResponse();
   const handler = createWhatsPlayingHandler({
-    loadUpstream: async () => ({
-      artist: "Example Artist",
-      image: { large: "https://example.com/tracker.gif" },
+    loadUpstream: async () => recentTracks({
+      artist: { "#text": "Example Artist" },
+      image: [{ size: "large", "#text": "https://example.com/tracker.gif" }],
       name: "A safe title",
       url: "https://example.com/not-lastfm",
     }),
@@ -118,8 +119,24 @@ test("rejects untrusted image and track URLs", async () => {
   await handler({ method: "GET" }, response);
 
   assert.equal(response.statusCode, 200);
+  assert.equal(response.body.nowPlaying, false);
   assert.equal(response.body.image, null);
   assert.equal(response.body.url, null);
+});
+
+test("fails quietly with an empty track list or Last.fm error payload", async () => {
+  for (const payload of [recentTracks(), { error: 10, message: "Invalid API key" }]) {
+    const response = createResponse();
+    const handler = createWhatsPlayingHandler({
+      loadUpstream: async () => payload,
+      logger: { error() {} },
+    });
+
+    await handler({ method: "GET" }, response);
+
+    assert.equal(response.statusCode, 503);
+    assert.match(response.body.error, /temporarily unavailable/);
+  }
 });
 
 test("fails quietly when the upstream service is unavailable", async () => {

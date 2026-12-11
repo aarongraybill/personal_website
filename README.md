@@ -1,8 +1,8 @@
 # Personal website
 
 This is a Quarto website hosted with Firebase Hosting. The recently played
-music widget is served by the pinned `whatsPlaying` and `albumArt` Firebase
-functions.
+music widget calls Last.fm directly through the pinned `whatsPlaying` Firebase
+function. The `albumArt` function serves the images through the site's domain.
 
 ## One-time Firebase setup
 
@@ -20,6 +20,11 @@ npx firebase-tools@latest functions:artifacts:setpolicy \
 
 ## Local preview
 
+Find your key on the [Last.fm API Accounts page](https://www.last.fm/api/accounts)
+after signing in. Add it to `functions/.secret.local` as
+`LASTFM_API_KEY=your_key_here`. This file is for the local emulator. Git and
+Firebase Functions uploads exclude it.
+
 ```bash
 make preview
 ```
@@ -31,6 +36,9 @@ the contents of `_site` and routes `/api/whats-playing` and `/api/album-art` to
 the local widget functions. Open the Hosting URL printed in the terminal
 (normally `http://127.0.0.1:5000`) and refresh it after changes. Press `Ctrl+C`
 to stop both the Quarto watcher and Firebase emulators.
+
+After replacing the local key, restart `make preview` and check that
+[`/api/whats-playing`](http://127.0.0.1:5000/api/whats-playing) returns a track.
 
 ## Fonts
 
@@ -58,6 +66,23 @@ It does not copy Alegreya Sans SC or Atkinson Hyperlegible Mono because those
 fonts are used only in the PDF CV.
 
 ## Render and deploy
+
+### Set or rotate the production Last.fm key
+
+Before the first deployment with Last.fm, or whenever the key changes, run this
+from the project root to save it in Firebase Secret Manager:
+
+```bash
+npx firebase-tools@latest functions:secrets:set LASTFM_API_KEY --project aarongraybill-b91d3
+```
+
+At the prompt, paste only the API key value, without the `LASTFM_API_KEY=`
+prefix. This creates the secret or adds a new version. If Firebase offers to
+redeploy the functions immediately and destroy the old secret version, choose
+**No** and use `make deploy` below. The pinned `whatsPlaying` function picks
+up the new key on that deployment. Routine deploys can reuse the saved key.
+
+### Deploy the site
 
 Run the complete deployment pipeline from the project root:
 

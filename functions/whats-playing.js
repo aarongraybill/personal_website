@@ -3,12 +3,11 @@ import {
   englishDataset,
   englishRecommendedTransformers,
 } from "obscenity";
-import { readFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
-import { rootCertificates } from "node:tls";
 
-const UPSTREAM_URL = "https://www.ballix.net/whatsplaying/?user=aarongraybill";
-const SAFE_IMAGE_HOST = /^lastfm-img\d*\.(?:freetls\.fastly\.net|akamaized\.net)$/i;
+const LASTFM_API_URL = "https://ws.audioscrobbler.com/2.0/";
+const LASTFM_USERNAME = "aarongraybill";
+const SAFE_IMAGE_HOST = /^lastfm(?:-img\d*)?\.(?:freetls\.fastly\.net|akamaized\.net)$/i;
 const SAFE_TRACK_HOST = /^(?:www\.)?last\.fm$/i;
 const SAFE_IMAGE_PATH = /^\/i\/u\//;
 const SAFE_IMAGE_TYPES = new Set([
@@ -21,15 +20,6 @@ const FILTERED_TITLE = "Title not displayed";
 const FILTERED_ARTIST = "Artist not displayed";
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const MAX_IMAGE_BYTES = 512 * 1024;
-const upstreamIntermediate = readFileSync(
-  new URL("./certs/sectigo-r36.pem", import.meta.url),
-  "utf8",
-);
-const upstreamCertificateAuthorities = [
-  ...rootCertificates,
-  upstreamIntermediate,
-];
-
 const profanityMatcher = new RegExpMatcher({
   ...englishDataset.build(),
   ...englishRecommendedTransformers,
@@ -63,12 +53,14 @@ function safeUrl(value, allowedHost) {
 }
 
 function pickImage(images) {
-  if (!images || typeof images !== "object") {
+  if (!Array.isArray(images)) {
     return null;
   }
 
   for (const size of ["extralarge", "large", "medium", "small"]) {
-    const image = safeImageSource(images[size]);
+    const image = safeImageSource(
+      images.find((entry) => entry?.size === size)?.["#text"],
+    );
     if (image) {
       return image;
     }
@@ -120,50 +112,51 @@ function setJsonHeaders(response, cacheControl) {
   response.set("X-Content-Type-Options", "nosniff");
 }
 
-function loadUpstreamJson() {
-  return new Promise((resolve, reject) => {
-    const request = httpsRequest(
-      UPSTREAM_URL,
-      {
-        ca: upstreamCertificateAuthorities,
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "aarongraybill.com recently-played widget",
-        },
-        method: "GET",
-        timeout: 3500,
-      },
-      (upstreamResponse) => {
-        if (upstreamResponse.statusCode !== 200) {
-          upstreamResponse.resume();
-          reject(new Error(`Upstream response ${upstreamResponse.statusCode}`));
-          return;
-        }
+async function loadLastFmJson() {
+  const apiKey = process.env.LASTFM_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("LASTFM_API_KEY is missing");
+  }
 
-        let body = "";
-        upstreamResponse.setEncoding("utf8");
-        upstreamResponse.on("data", (chunk) => {
-          body += chunk;
-          if (Buffer.byteLength(body, "utf8") > MAX_RESPONSE_BYTES) {
-            request.destroy(new Error("Upstream response was too large"));
-          }
-        });
-        upstreamResponse.on("end", () => {
-          try {
-            resolve(JSON.parse(body));
-          } catch (error) {
-            reject(error);
-          }
-        });
-      },
-    );
+  const url = new URL(LASTFM_API_URL);
+  url.search = new URLSearchParams({
+    method: "user.getRecentTracks",
+    user: LASTFM_USERNAME,
+    api_key: apiKey,
+    format: "json",
+    limit: "1",
+  }).toString();
 
-    request.on("timeout", () => {
-      request.destroy(new Error("Upstream request timed out"));
-    });
-    request.on("error", reject);
-    request.end();
+  // The Firebase emulator logs full URLs passed to https.request.
+  const response = await fetch(url, {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "aarongraybill.com recently-played widget",
+    },
+    redirect: "error",
+    signal: AbortSignal.timeout(3500),
   });
+
+  if (response.status !== 200 || !response.body) {
+    await response.body?.cancel();
+    throw new Error(`Last.fm returned HTTP ${response.status}`);
+  }
+
+  const chunks = [];
+  let receivedBytes = 0;
+  for await (const chunk of response.body) {
+    receivedBytes += chunk.length;
+    if (receivedBytes > MAX_RESPONSE_BYTES) {
+      throw new Error("Last.fm response was too large");
+    }
+    chunks.push(chunk);
+  }
+
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new Error("Last.fm returned invalid JSON");
+  }
 }
 
 function loadImageBytes(url) {
@@ -234,7 +227,7 @@ function loadImageBytes(url) {
 }
 
 export function createWhatsPlayingHandler({
-  loadUpstream = loadUpstreamJson,
+  loadUpstream = loadLastFmJson,
   matcher = profanityMatcher,
   logger = console,
 } = {}) {
@@ -248,11 +241,17 @@ export function createWhatsPlayingHandler({
 
     try {
       const upstream = await loadUpstream();
-      const rawTitle = cleanText(upstream.name, 160);
-      const rawArtist = cleanText(upstream.artist, 120);
+      if (Number.isInteger(upstream?.error)) {
+        throw new Error(`Last.fm API error ${upstream.error}`);
+      }
+
+      // Last.fm lists the currently playing track first when there is one.
+      const track = upstream?.recenttracks?.track?.[0];
+      const rawTitle = cleanText(track?.name, 160);
+      const rawArtist = cleanText(track?.artist?.["#text"], 120);
 
       if (!rawTitle) {
-        throw new Error("Upstream response did not include a song title");
+        throw new Error("Last.fm did not return a recent track with a song title");
       }
 
       const titleWasFiltered = matcher.hasMatch(rawTitle);
@@ -262,11 +261,11 @@ export function createWhatsPlayingHandler({
         titleWasFiltered,
         artist: artistWasFiltered ? FILTERED_ARTIST : rawArtist,
         artistWasFiltered,
-        image: albumArtProxyUrl(pickImage(upstream.image)),
+        image: albumArtProxyUrl(pickImage(track.image)),
         url: titleWasFiltered || artistWasFiltered
           ? null
-          : safeUrl(upstream.url, SAFE_TRACK_HOST),
-        nowPlaying: isNowPlaying(upstream.nowplaying),
+          : safeUrl(track.url, SAFE_TRACK_HOST),
+        nowPlaying: isNowPlaying(track["@attr"]?.nowplaying),
       };
 
       setJsonHeaders(
