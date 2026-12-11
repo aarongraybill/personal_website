@@ -64,7 +64,7 @@ Hi, I'm Aaron! I'm a second year PhD student at Stanford Graduate School of
 Business studying quantitative marketing.
 
 My research interests lie at the intersection of social science and technology. 
-I hope to contribute to research on digital privacy, the design of digital platforms, social media, and the creator economy.
+I study digital privacy, the design of digital platforms, and the creator economy.
 
 Here is a link to [my CV](Graybill_CV.pdf).
 
@@ -75,9 +75,6 @@ If you're curious about my time as a Fed RA or the PhD application process, feel
 free to reach out. I'm especially glad to connect with people with different
 educational or demographic backgrounds to my own. I'm always happy to chat and 
 help however I can.
-
-Outside of research, I have a rotating cast of hobbies including film photography
-and development, recreational mathematics, various coding projects, and guitar.
 
 
 ```{=html}
